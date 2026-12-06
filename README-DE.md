@@ -427,13 +427,13 @@ UniversalDocsGrabber ist Teil des [doc-bricks](https://github.com/doc-bricks) Do
 ### ellmos-ai — Agenten- & MCP-Infrastruktur
 | Werkzeug | Beschreibung |
 |---|---|
-| [ellmos-filecommander-mcp](https://github.com/ellmos-ai/ellmos-filecommander-mcp) | 47-Tool-MCP-Server für lokale Dateioperationen und sicheren Papierkorb |
-| [ellmos-codecommander-mcp](https://github.com/ellmos-ai/ellmos-codecommander-mcp) | Code-Intelligenz, AST-Refaktorisierung und JSON-Reparaturwerkzeuge |
-| [n8n-manager-mcp](https://github.com/ellmos-ai/n8n-manager-mcp) | Workflow-Orchestrierung und Ausführungsüberwachung via MCP |
-| [system-explorer](https://github.com/ellmos-ai/system-explorer) | System- und Berechtigungsinspektion für autonome Agenten |
+| [ellmos-filecommander-mcp](https://github.com/open201miles/filecommander-mcp) | 47-Tool-MCP-Server für lokale Dateioperationen und sicheren Papierkorb |
+| [ellmos-codecommander-mcp](https://github.com/open201miles/codecommander-mcp) | Code-Intelligenz, AST-Refaktorisierung und JSON-Reparaturwerkzeuge |
+| [n8n-manager-mcp](https://github.com/open201miles/n8n-manager-mcp) | Workflow-Orchestrierung und Ausführungsüberwachung via MCP |
+| [system-explorer](https://github.com/open201miles/system-explorer) | System- und Berechtigungsinspektion für autonome Agenten |
 | [workflowhooker-provenance](https://github.com/ellmos-ai/workflowhooker-provenance) | Agenten-Briefings, Scope-Überwachung und Drift-Warnungen |
-| [lock-master](https://github.com/ellmos-ai/lock-master) | Multi-Agenten-Sperren und Dateisperren-Schlichtung |
-| [build-your-users-mind](https://github.com/ellmos-ai/build-your-users-mind) | Lokales Nutzermodellierungs- und Präferenz-System |
+| [lock-master](https://github.com/open201miles/lock-master) | Multi-Agenten-Sperren und Dateisperren-Schlichtung |
+| [build-your-users-mind](https://github.com/open201miles/build-your-users-mind) | Lokales Nutzermodellierungs- und Präferenz-System |
 | [FolderHome](https://github.com/ellmos-ai/FolderHome) | Lokale Agenten-/Arbeitsbereichskoordination; der optionale, revisionsgeprüfte Mail-Ingest-Plan referenziert dieses Repository. Ein Live-Postfachabruf ist nicht verifiziert. |
 
 ---

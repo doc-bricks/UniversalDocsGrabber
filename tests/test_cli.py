@@ -275,8 +275,8 @@ class TestUniversalDocsGrabberCLI(unittest.TestCase):
         self.assertTrue(export_file.exists())
 
         payload = json.loads(export_file.read_text(encoding="utf-8"))
-        self.assertEqual(payload["schema"], "docsgrabber-library-v1")
-        self.assertEqual(payload["schema_version"], "1.0.0")
+        self.assertEqual(payload["schema"], "docsgrabber-library")
+        self.assertEqual(payload["schema_version"], "1.0")
         self.assertEqual(payload["app"]["name"], "UniversalDocsGrabber")
         self.assertTrue(payload["capabilities"]["redacted"])
         self.assertFalse(payload["capabilities"]["contains_credentials"])

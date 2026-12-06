@@ -104,7 +104,7 @@ def test_no_hardcoded_user_paths_in_repo() -> None:
     for py_file in ROOT.rglob("*.py"):
         if py_file.name == Path(__file__).name:
             continue
-        if any(part in py_file.parts for part in (".venv", "venv", ".build_venv", "build", "dist", "_archive")):
+        if any(part in py_file.parts for part in (".venv", "venv", ".build_venv", "build", "dist", "_archive", ".pytest_temp")):
             continue
         text = py_file.read_text(encoding="utf-8", errors="ignore")
         if forbidden in text or forbidden_fwd in text:
@@ -136,7 +136,7 @@ def LOCAL_files_iter():
     for f in ROOT.rglob("*"):
         if not f.is_file():
             continue
-        if any(part in f.parts for part in (".git", ".pytest_cache", ".ruff_cache", "assets", "store_assets", "README", "build", "dist")):
+        if any(part in f.parts for part in (".git", ".pytest_cache", ".pytest_temp", ".ruff_cache", "assets", "store_assets", "README", "build", "dist")):
             continue
         if f.suffix.lower() in skip_suffixes:
             continue

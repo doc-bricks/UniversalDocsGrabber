@@ -5,6 +5,23 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unreleased]
 
+### High-End Refactoring: UI-freier Domänenkern `export_core.py`, sprachunabhängiger `QueryBuilderDialog`, Policy P-022 & Size-Pre-Bucketed Deduplizierung (2026-12-06)
+- **UI-freier Domänenkern & Export-Schema-Kanonisierung (`export_core.py`, `TW-UDG-05`):**
+  - Duplizierte Pfad-, Redaktions-, Gerätenamen-, SHA-256-Hash-, Kategorie- und Export-Logik aus `UniversalDocsGrabberV1.py` und `cli.py` in das `PySide6`-freie Kernmodul `export_core.py` extrahiert.
+  - Kanonisches Export-Schema über Desktop-GUI, Headless-CLI und `EXPORTFORMAT.md` auf `schema = "docsgrabber-library"` (`schema_version = "1.0"`) mit strukturierten Kategoriefeldern (`name`, `source`, `sources`, `profile_names`, `rule_count`, `document_count`) vereinheitlicht (`web_companion/library.js` behält Rückwärtskompatibilität für `docsgrabber-library-v1`).
+  - Schutz reservierter Windows-Gerätenamen um `CONIN$`, `CONOUT$`, `COM0`, `LPT0` sowie hochgestellte Varianten (`COM¹`..`COM³`, `LPT¹`..`LPT³`) erweitert; SHA-256-Lesepuffer auf 64 KiB angehoben.
+- **Sprachunabhängiger `QueryBuilderDialog` & PySide6-`QDate`-Crashfix (`TW-UDG-04`):**
+  - `QueryBuilderDialog.toggle_dates()` und `QueryBuilderDialog.generate()` von deutschen `currentText()`-Vergleichen auf sprachunabhängige Indizes (`0..3`) umgestellt, automatischen `d_from > d_to` Swap-Guard ergänzt und einen PySide6-Absturz (`QDate.toPyDate` -> `_qdate_to_pydate` via `toPython()`) bei benutzerdefinierten Datumsbereichen behoben.
+  - Alle `QueryBuilderDialog`- und `max_emails_per_run`-Oberflächentexte über sämtliche 6 Tier-2-Sprachen (`de`, `en`, `es`, `zh`, `ja`, `ru`) in `locales/translations.json` (232 Schlüssel, 100 % Parität) lokalisiert.
+- **Policy P-022 Artefakte & konfigurierbare IMAP-UID-Fensterung (`TW-UDG-06`):**
+  - `SKILL.md` und `llm.txt` für Dual-Use-Bedienung durch Mensch und KI-Agenten ergänzt; `llms.txt` nachgezogen.
+  - `DownloadSettings.max_emails_per_run` (`30` Standard für volle Rückwärtskompatibilität, `0` = unbegrenzt / alle passenden UIDs) in Datenmodell, `MainWindow`-Einstellungen, `ProfileDialog`-Override, `GrabberWorker.process_profile()`, `cli.load_data()` und Companion-Export integriert.
+- **Performance- & Integritäts-Härtung in `GrabberWorker`:**
+  - `run_deduplication()` gruppiert reguläre Nicht-Symlink-Dateien vorab nach Dateigröße (`st_size`), überspringt Einzelgrößen ohne Disk-Read, schützt `.tmp_`- und `protected_paths`-Dateien und räumt bei Duplikaten deterministisch bereits in `self.db` indizierten Dokumenten Vorrang ein.
+  - `add_db()` nutzt einen $O(1)$-Pfadindex (`self._db_paths`) statt linearer Suche über `self.db`.
+- **Pytest-CWD-Unabhängigkeit & Packaging (`T-20261114-932985855`):**
+  - Relatives `--basetemp=.pytest_temp` aus `pyproject.toml` entfernt und CWD-sicher in `conftest.py` (`config.rootpath / ".pytest_temp"`) verankert; `[tool.setuptools] py-modules` und `UniversalDocsGrabber.spec` um `export_core` und `locales` ergänzt.
+
 ### Laufzeit-/Vertragstests, lokalisierter Zeitfilter & Web-Companion Schema-Kompatibilität (2026-11-23)
 - **Neue Testsuite `tests/test_runtime_and_companion_contracts.py` (11 Tests) & Erweiterung `web_companion/tests/library.test.mjs` (+2 Tests):**
   - Deckt `MainWindow.run_all()` über alle 6 UI-Sprachen, Scheduler-Persistenz (`_save_scheduler`/`_apply_scheduler`) und Tick-Verhalten (`_on_scheduler_tick`), `GrabberWorker` (Account-Gruppierung, Inaktivitäts-Skip, Deduplizierung, Interrupts), Gmail-Fallback + 30-UID-Limit, `UniversalConverter.convert_to_pdf()`, `app_icon_loader`, CLI `list-documents --category --limit=0` sowie Python->Node.js-Exportverträge ab.

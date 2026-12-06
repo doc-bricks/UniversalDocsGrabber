@@ -1,6 +1,6 @@
 # UniversalDocsGrabber
 
-## Last-checked: 2026-10-31 (Prior baselines 2026-10-01, 2026-09-30, 2026-09-28, 2026-09-22, 2026-09-14)
+## Last-checked: 2026-12-06 (Prior baselines: Last-checked: 2026-10-31, 2026-10-01, 2026-09-30, 2026-09-28, 2026-09-22, 2026-09-14)
 
 Canonical repository: https://github.com/doc-bricks/UniversalDocsGrabber
 Organization: https://github.com/doc-bricks
@@ -65,7 +65,7 @@ companion.
 - `README-DE.md`: German documentation with 100% reciprocal anchor, comparative matrix, and content parity
 - `README_es.md`: Spanish documentation with 1:1 structural parity, reciprocal anchors, comparative matrix, and statutory notice
 - `translator.py`: Tier-2 6-languages translation engine (DE, EN, ES, ZH, JA, RU) with deterministic fallback chain
-- `locales/translations.json`: 162-key localization catalog with 100% parity across all 6 languages
+- `locales/translations.json`: 232-key localization catalog with 100% parity across all 6 languages
 - `NOTICE`: canonical open-source attribution notice
 - `SECURITY.md`: bilingual security policy, 48h acknowledgement SLA, and local-first invariants
 - `CONTRIBUTING.md`: bilingual development guidelines, Plan D setup, unprivileged RunAsInvoker guarantee, and quality gates
@@ -74,6 +74,9 @@ companion.
 - `MARKETING-LOG.txt`: personas, 10-dimension comparative matrix, sibling mapping, and 10 governance invariants
 - `UniversalDocsGrabberV1.py`: desktop application
 - `cli.py`: headless automation CLI interface
+- `export_core.py`: UI-free shared domain core for redaction, SHA-256 hashing, device-name protection, and canonical `docsgrabber-library` (`1.0`) export payloads
+- `SKILL.md`: Policy P-022 agent & automation skill guide (`--json` CLI & Python API)
+- `llm.txt`: concise machine-readable pointer to `llms.txt` and `SKILL.md`
 - `EXPORTFORMAT.md`: redacted companion export schema
 - `PORTIERUNGSPLAN.md`: current platform, PWA and device-gate status matrix
 - `web_companion/`: static local Web/PWA companion
@@ -94,9 +97,9 @@ companion.
 
 ## Verification
 
-- Pytest test suite: 84 passed, 0 failed (100% green)
-- Web Companion test suite: 32 passed, 0 failed (100% green)
-- Combined contract-test verification: 116 passed, 0 failed (84 Pytest + 32 Node; prior baselines 114, 110 passed)
+- Pytest test suite: 272 passed, 0 failed (100% green)
+- Web Companion test suite: 35 passed, 0 failed (100% green)
+- Combined contract-test verification: 307 passed, 0 failed (272 Pytest + 35 Node; prior baselines: 116 passed, 114 passed, 110 passed)
 - CI Matrix: Ubuntu, Windows, macOS across Python 3.10, 3.11, 3.12, 3.13 and Node.js 18.x, 20.x, 22.x, 24.x
 - Build specification: Standard PEP 621 `pyproject.toml` with 20 saturated keywords matching GitHub repository topics
 

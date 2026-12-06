@@ -1822,5 +1822,37 @@
     "zh": "UniversalDocsGrabber {version}\n\n本地邮件文档抓取器、OCR 处理器与文档归档工具。\n离线优先、隐私保护并完全支持无障碍操作。\n\n许可证：MIT\n维护者：doc-bricks (support@lukasgeiger.com)",
     "ja": "UniversalDocsGrabber {version}\n\nローカルメール添付書類取得ツール、OCR プロセッサ、ドキュメント整理ツール。\nオフラインファースト、プライバシー重視、完全アクセシブル設計。\n\nライセンス: MIT\nメンテナー: doc-bricks (support@lukasgeiger.com)",
     "ru": "UniversalDocsGrabber {version}\n\nЛокальный инструмент для загрузки вложений электронной почты, OCR-обработки и архивации документов.\nOffline-first, конфиденциальный и полностью доступный.\n\nЛицензия: MIT\nСопровождающий: doc-bricks (support@lukasgeiger.com)"
+  },
+  "LABEL_MAX_EMAILS": {
+    "de": "Max. E-Mails pro Lauf:",
+    "en": "Max emails per run:",
+    "es": "Máx. correos por ejecución:",
+    "zh": "每次运行最大邮件数：",
+    "ja": "1回あたりの最大メール数:",
+    "ru": "Макс. писем за запуск:"
+  },
+  "SPECIAL_UNLIMITED": {
+    "de": "Unbegrenzt (0)",
+    "en": "Unlimited (0)",
+    "es": "Sin límite (0)",
+    "zh": "无限制 (0)",
+    "ja": "無制限 (0)",
+    "ru": "Без лимита (0)"
+  },
+  "TT_MAX_EMAILS": {
+    "de": "Maximale Anzahl passender Nachrichten pro Profil und Lauf (0 = alle Treffer ohne Limit)",
+    "en": "Maximum matching messages processed per profile and run (0 = all matches without limit)",
+    "es": "Número máximo de mensajes procesados por perfil y ejecución (0 = todos sin límite)",
+    "zh": "每个配置文件单次运行处理的最大匹配邮件数（0 = 不限制）",
+    "ja": "プロファイルごとに1回の実行で処理する最大一致メール数（0 = 無制限）",
+    "ru": "Максимальное число обрабатываемых писем на профиль за запуск (0 = все без ограничения)"
+  },
+  "ACC_MAX_EMAILS": {
+    "de": "Maximale E-Mails pro Lauf",
+    "en": "Maximum emails per run",
+    "es": "Máximo de correos por ejecución",
+    "zh": "每次运行最大邮件数",
+    "ja": "1回あたりの最大メール数",
+    "ru": "Максимум писем за запуск"
   }
 }

@@ -24,16 +24,31 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
-import re
 import shutil
 import sys
 import stat
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from export_core import (
+    DEFAULT_GROUP as DEFAULT_GROUP,
+    DEFAULT_LIBRARY_FILENAME,
+    DEFAULT_MAX_EMAILS_PER_RUN,
+    EXPORT_SCHEMA as EXPORT_SCHEMA,
+    EXPORT_SCHEMA_VERSION as EXPORT_SCHEMA_VERSION,
+    build_account_ref as build_account_ref,
+    build_library_export_payload as _core_build_library_export_payload,
+    calculate_file_hash as calculate_file_hash,
+    collect_category_entries as collect_category_entries,
+    extract_field as _extract_field,
+    infer_document_category as infer_document_category,
+    normalize_max_emails_per_run,
+    redact_path_hint as redact_path_hint,
+    sanitize_filename as sanitize_filename,
+)
 
 # Atomic I/O & Durability
 try:
@@ -72,18 +87,8 @@ VERSION = "1.1.7"
 DEFAULT_BASE_DIR = Path.home() / ".univ_docs_grabber"
 DEFAULT_CONFIG_FILE = DEFAULT_BASE_DIR / "config_v1.json"
 DEFAULT_DOCS_DB = DEFAULT_BASE_DIR / "documents.json"
-DEFAULT_LIBRARY_EXPORT = DEFAULT_BASE_DIR / "docsgrabber-library-v1.json"
+DEFAULT_LIBRARY_EXPORT = DEFAULT_BASE_DIR / DEFAULT_LIBRARY_FILENAME
 DEFAULT_CSV_EXPORT = DEFAULT_BASE_DIR / "documents_export.csv"
-
-EXPORT_SCHEMA = "docsgrabber-library-v1"
-EXPORT_SCHEMA_VERSION = "1.0.0"
-DEFAULT_GROUP = "Allgemein"
-
-_RESERVED_DEVICE_NAMES: Set[str] = {
-    "CON", "PRN", "AUX", "NUL", "CLOCK$",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-}
 
 
 def get_default_paths(config_path: Optional[str] = None, db_path: Optional[str] = None) -> Tuple[Path, Path]:
@@ -91,32 +96,6 @@ def get_default_paths(config_path: Optional[str] = None, db_path: Optional[str] 
     c_path = Path(config_path).resolve() if config_path else DEFAULT_CONFIG_FILE
     d_path = Path(db_path).resolve() if db_path else DEFAULT_DOCS_DB
     return c_path, d_path
-
-
-def sanitize_filename(name: str) -> str:
-    """Sanitizes filename for cross-platform filesystem safety and limits length."""
-    if not name or not isinstance(name, str):
-        return "unnamed"
-    s = re.sub(r'[^\w\s\.-]', '', name)
-    s = re.sub(r'\s+', '_', s)
-    result = s.strip().rstrip('. ')[:100].rstrip('. ')
-    if not result:
-        return "unnamed"
-    stem = result.split(".")[0].upper()
-    if result.upper() in _RESERVED_DEVICE_NAMES or stem in _RESERVED_DEVICE_NAMES:
-        result = f"file_{result}"
-    return result
-
-
-def _extract_field(item: Any, field_name: str, default: Any = "") -> Any:
-    """Safely extracts a field from either a dict or an object instance."""
-    if item is None:
-        return default
-    if isinstance(item, dict):
-        val = item.get(field_name, default)
-        return default if val is None else val
-    val = getattr(item, field_name, default)
-    return default if val is None else val
 
 
 def sanitize_csv_cell(value: Any) -> str:
@@ -158,61 +137,6 @@ def _resolve_export_path(
     return p
 
 
-def build_account_ref(account_name: Optional[str]) -> str:
-    """Builds a stable, redacted reference for an email account."""
-    if not account_name or not str(account_name).strip():
-        return "account-unknown"
-    normalized = str(account_name).strip().encode("utf-8")
-    digest = hashlib.sha256(normalized).hexdigest()[:12]
-    return f"account-{digest}"
-
-
-def redact_path_hint(path_value: Optional[str], base_path: Path) -> dict:
-    """Redacts absolute filesystem paths to relative hints or basenames."""
-    if not path_value or not isinstance(path_value, (str, Path)):
-        return {"kind": "basename", "value": ""}
-    path = Path(path_value)
-    try:
-        rel_path = path.resolve(strict=False).relative_to(base_path.resolve(strict=False))
-        return {"kind": "relative", "value": rel_path.as_posix()}
-    except (ValueError, TypeError, OSError):
-        return {"kind": "basename", "value": path.name}
-
-
-def infer_document_category(path_value: Optional[str], base_path: Path, profile_name: str, target_folder: str = "") -> str:
-    """Infers an optional category from the document path."""
-    if not path_value or not isinstance(path_value, (str, Path)):
-        return ""
-    profile_folder = sanitize_filename(profile_name or "")
-    target_folder_sanitized = sanitize_filename(target_folder) if target_folder else ""
-    path = Path(path_value)
-    try:
-        rel_path = path.resolve(strict=False).relative_to(base_path.resolve(strict=False))
-    except (ValueError, TypeError, OSError):
-        return ""
-
-    parts = list(rel_path.parts[:-1])
-    if len(parts) < 2:
-        return ""
-    if parts[0] == profile_folder or (target_folder_sanitized and parts[0] == target_folder_sanitized):
-        return parts[1]
-    return ""
-
-
-def calculate_file_hash(path: Optional[Path]) -> Optional[str]:
-    """Calculates cryptographic SHA-256 hash of a file if available."""
-    if not path:
-        return None
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(4096), b""):
-                h.update(chunk)
-        return h.hexdigest()
-    except (FileNotFoundError, PermissionError, OSError, TypeError):
-        return None
-
-
 def load_data(
     config_path: Optional[str] = None,
     db_path: Optional[str] = None,
@@ -227,6 +151,7 @@ def load_data(
         "convert_all_to_pdf": False,
         "enable_hash_check": False,
         "auto_categorize": False,
+        "max_emails_per_run": DEFAULT_MAX_EMAILS_PER_RUN,
         "category_rules": [],
         "formats": ["pdf", "docx", "doc", "jpg", "png"],
     }
@@ -245,9 +170,27 @@ def load_data(
                 loaded_settings = data.get("global_settings", {})
                 if isinstance(loaded_settings, dict):
                     global_settings.update(loaded_settings)
+                    global_settings["max_emails_per_run"] = normalize_max_emails_per_run(
+                        global_settings.get("max_emails_per_run"),
+                        default=DEFAULT_MAX_EMAILS_PER_RUN,
+                    )
                 raw_profiles = data.get("profiles", [])
                 if isinstance(raw_profiles, list):
-                    profiles = [p for p in raw_profiles if isinstance(p, dict)]
+                    normalized_profiles: List[dict] = []
+                    for raw_prof in raw_profiles:
+                        if not isinstance(raw_prof, dict):
+                            continue
+                        prof_copy = dict(raw_prof)
+                        raw_over = prof_copy.get("override_settings")
+                        if isinstance(raw_over, dict):
+                            over_copy = dict(raw_over)
+                            over_copy["max_emails_per_run"] = normalize_max_emails_per_run(
+                                over_copy.get("max_emails_per_run"),
+                                default=DEFAULT_MAX_EMAILS_PER_RUN,
+                            )
+                            prof_copy["override_settings"] = over_copy
+                        normalized_profiles.append(prof_copy)
+                    profiles = normalized_profiles
                 raw_accounts = data.get("accounts", [])
                 if isinstance(raw_accounts, list):
                     accounts = [a for a in raw_accounts if isinstance(a, dict)]
@@ -271,62 +214,6 @@ def load_data(
     return base_path, global_settings, profiles, accounts, scheduler_interval, documents
 
 
-def collect_category_entries(
-    global_settings: Any,
-    profiles: List[Any],
-    documents: List[Any],
-    base_path: Path,
-) -> List[dict]:
-    """Collects all known category entries across rules and stored document paths."""
-    category_map: Dict[str, Dict[str, Any]] = {}
-    profile_target_map = {_extract_field(p, "name", ""): _extract_field(p, "target_folder", "") for p in profiles}
-
-    def add_category(name: str, source: str, profile_name: str = ""):
-        if not name:
-            return
-        entry = category_map.setdefault(
-            name,
-            {"name": name, "sources": set(), "profile_names": set()},
-        )
-        entry["sources"].add(source)
-        if profile_name:
-            entry["profile_names"].add(profile_name)
-
-    global_rules = _extract_field(global_settings, "category_rules", []) or []
-    for rule in global_rules:
-        if isinstance(rule, dict):
-            add_category(rule.get("folder", ""), "global_rule")
-        elif hasattr(rule, "folder"):
-            add_category(getattr(rule, "folder", ""), "global_rule")
-
-    for profile in profiles:
-        prof_name = _extract_field(profile, "name", "")
-        over = _extract_field(profile, "override_settings", None)
-        settings = over if over else global_settings
-        profile_rules = _extract_field(settings, "category_rules", []) or []
-        for rule in profile_rules:
-            if isinstance(rule, dict):
-                add_category(rule.get("folder", ""), "profile_rule", prof_name)
-            elif hasattr(rule, "folder"):
-                add_category(getattr(rule, "folder", ""), "profile_rule", prof_name)
-
-    for doc in documents:
-        doc_path = _extract_field(doc, "path", "")
-        doc_prof = _extract_field(doc, "profile", "")
-        target_folder = profile_target_map.get(doc_prof, "")
-        cat = infer_document_category(doc_path, base_path, doc_prof, target_folder)
-        add_category(cat, "document_path", doc_prof)
-
-    return [
-        {
-            "name": name,
-            "sources": sorted(entry["sources"]),
-            "profile_names": sorted(entry["profile_names"]),
-        }
-        for name, entry in sorted(category_map.items())
-    ]
-
-
 def build_library_export_payload(
     base_path_str: str,
     global_settings: Any,
@@ -336,139 +223,19 @@ def build_library_export_payload(
     documents: List[Any],
     exported_at: Optional[datetime] = None,
 ) -> dict:
-    """Builds the redacted companion export payload matching docsgrabber-library-v1.json."""
-    base_path = Path(base_path_str)
-    export_dt = exported_at or datetime.now(timezone.utc).astimezone()
-    export_timestamp = export_dt.isoformat(timespec="seconds")
-
-    account_refs = {_extract_field(a, "name", ""): build_account_ref(_extract_field(a, "name", "")) for a in accounts}
-    profile_target_map = {_extract_field(p, "name", ""): _extract_field(p, "target_folder", "") for p in profiles}
-
-    documents_by_profile: Dict[str, List[dict]] = {}
-    exported_documents: List[dict] = []
-
-    for doc in documents:
-        raw_path = _extract_field(doc, "path", "")
-        doc_path = Path(raw_path) if raw_path else None
-        exists = doc_path.exists() if doc_path else False
-        prof_name = _extract_field(doc, "profile", "")
-        target_folder = profile_target_map.get(prof_name, "")
-        category = infer_document_category(raw_path, base_path, prof_name, target_folder)
-
-        exported_doc = {
-            "profile_name": prof_name,
-            "filename": _extract_field(doc, "filename", ""),
-            "document_date": _extract_field(doc, "date", ""),
-            "file_type": doc_path.suffix.lower().lstrip(".") if doc_path else "",
-            "category": category or None,
-            "path_hint": redact_path_hint(raw_path, base_path),
-            "status": "available" if exists else "missing",
-            "sha256": calculate_file_hash(doc_path) if exists and doc_path else None,
-        }
-        exported_documents.append(exported_doc)
-        documents_by_profile.setdefault(prof_name, []).append(exported_doc)
-
-    exported_profiles = []
-    profile_stats = []
-
-    for p in profiles:
-        prof_name = _extract_field(p, "name", "")
-        over = _extract_field(p, "override_settings", None)
-        effective_settings = over if over else global_settings
-        profile_docs = documents_by_profile.get(prof_name, [])
-        last_doc_date = max((d["document_date"] for d in profile_docs if d.get("document_date")), default=None)
-
-        acc_name = _extract_field(p, "account_name", "")
-        acc_ref = account_refs.get(acc_name, build_account_ref(acc_name))
-
-        filters_obj = _extract_field(p, "filters", None)
-        if isinstance(filters_obj, dict):
-            f_subject = filters_obj.get("subject", "")
-            f_sender = filters_obj.get("sender", "")
-            f_since = filters_obj.get("since", "")
-            f_gmail = filters_obj.get("gmail_query", "")
-        else:
-            f_subject = _extract_field(p, "query_subject", "")
-            f_sender = _extract_field(p, "query_sender", "")
-            f_since = _extract_field(p, "query_since", "")
-            f_gmail = _extract_field(p, "gmail_query", "")
-
-        cat_rules = _extract_field(effective_settings, "category_rules", []) or []
-        formats_list = _extract_field(effective_settings, "formats", []) or []
-
-        exported_profiles.append({
-            "id": _extract_field(p, "id", ""),
-            "name": prof_name,
-            "group": _extract_field(p, "group", DEFAULT_GROUP) or DEFAULT_GROUP,
-            "active": bool(_extract_field(p, "active", True)),
-            "account_ref": acc_ref,
-            "target_folder": _extract_field(p, "target_folder", ""),
-            "filters": {
-                "subject": f_subject,
-                "sender": f_sender,
-                "since": f_since,
-                "gmail_query": f_gmail,
-            },
-            "effective_settings": {
-                "download_attachments": bool(_extract_field(effective_settings, "download_attachments", True)),
-                "convert_body_to_pdf": bool(_extract_field(effective_settings, "convert_body_to_pdf", True)),
-                "convert_all_to_pdf": bool(_extract_field(effective_settings, "convert_all_to_pdf", False)),
-                "enable_hash_check": bool(_extract_field(effective_settings, "enable_hash_check", False)),
-                "auto_categorize": bool(_extract_field(effective_settings, "auto_categorize", False)),
-                "category_rule_count": len(cat_rules),
-                "formats": list(formats_list),
-            },
-            "document_count": len(profile_docs),
-            "last_document_date": last_doc_date,
-        })
-
-        profile_stats.append({
-            "profile_name": prof_name,
-            "document_count": len(profile_docs),
-            "last_document_date": last_doc_date,
-            "active": bool(_extract_field(p, "active", True)),
-        })
-
-    exported_accounts = [
-        {
-            "ref": account_refs.get(_extract_field(a, "name", ""), build_account_ref(_extract_field(a, "name", ""))),
-            "profile_count": sum(1 for p in profiles if _extract_field(p, "account_name", "") == _extract_field(a, "name", "")),
-        }
-        for a in accounts
-    ]
-
-    categories = collect_category_entries(global_settings, profiles, documents, base_path)
-
-    return {
-        "schema": EXPORT_SCHEMA,
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "app": {
-            "name": APP_NAME,
-            "version": VERSION,
-            "exported_at": export_timestamp,
-        },
-        "capabilities": {
-            "redacted": True,
-            "contains_credentials": False,
-            "contains_document_files": False,
-            "contains_mail_body_text": False,
-        },
-        "base_path_hint": {
-            "kind": "basename",
-            "value": Path(base_path).name,
-        },
-        "accounts": exported_accounts,
-        "profiles": exported_profiles,
-        "categories": categories,
-        "documents": exported_documents,
-        "run_summary": {
-            "exported_profile_count": len(exported_profiles),
-            "active_profile_count": sum(1 for p in profiles if bool(_extract_field(p, "active", True))),
-            "exported_document_count": len(exported_documents),
-            "scheduler_interval_minutes": scheduler_interval,
-            "profile_stats": profile_stats,
-        },
-    }
+    """Builds the canonical redacted companion export payload via export_core."""
+    return _core_build_library_export_payload(
+        profiles=profiles,
+        accounts=accounts,
+        documents=documents,
+        global_settings=global_settings,
+        base_path=Path(base_path_str),
+        scheduler_interval=scheduler_interval,
+        exported_at=exported_at,
+        app_name=APP_NAME,
+        app_version=VERSION,
+        hash_fn=calculate_file_hash,
+    )
 
 
 def export_documents_to_csv(

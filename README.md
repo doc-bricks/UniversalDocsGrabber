@@ -425,13 +425,13 @@ UniversalDocsGrabber is part of the [doc-bricks](https://github.com/doc-bricks) 
 ### ellmos-ai — Autonomous Agent & MCP Infrastructure
 | Tool | Description |
 |------|-------------|
-| [ellmos-filecommander-mcp](https://github.com/ellmos-ai/ellmos-filecommander-mcp) | Production-ready 47-tool MCP server for local filesystem operations, OCR, and safe mode trash routing |
-| [ellmos-codecommander-mcp](https://github.com/ellmos-ai/ellmos-codecommander-mcp) | Code intelligence, AST refactoring, JSON fixing, and structural editing MCP tools |
-| [n8n-manager-mcp](https://github.com/ellmos-ai/n8n-manager-mcp) | Workflow orchestration, credential governance, and execution lifecycle MCP server |
-| [system-explorer](https://github.com/ellmos-ai/system-explorer) | Evidence-based authority resolution, capability binding, and schema audit engine |
+| [ellmos-filecommander-mcp](https://github.com/open201miles/filecommander-mcp) | Production-ready 47-tool MCP server for local filesystem operations, OCR, and safe mode trash routing |
+| [ellmos-codecommander-mcp](https://github.com/open201miles/codecommander-mcp) | Code intelligence, AST refactoring, JSON fixing, and structural editing MCP tools |
+| [n8n-manager-mcp](https://github.com/open201miles/n8n-manager-mcp) | Workflow orchestration, credential governance, and execution lifecycle MCP server |
+| [system-explorer](https://github.com/open201miles/system-explorer) | Evidence-based authority resolution, capability binding, and schema audit engine |
 | [workflowhooker-provenance](https://github.com/ellmos-ai/workflowhooker-provenance) | Agentic pre-execution briefings, scope guarding, drift warnings, and closing gates |
-| [lock-master](https://github.com/ellmos-ai/lock-master) | Multi-agent team locks, file claims, and concurrency dispute resolution |
-| [build-your-users-mind](https://github.com/ellmos-ai/build-your-users-mind) | Local user preference modeling and cognitive state tracking engine |
+| [lock-master](https://github.com/open201miles/lock-master) | Multi-agent team locks, file claims, and concurrency dispute resolution |
+| [build-your-users-mind](https://github.com/open201miles/build-your-users-mind) | Local user preference modeling and cognitive state tracking engine |
 | [FolderHome](https://github.com/ellmos-ai/FolderHome) | Local agent/workspace orchestration; its optional revision-checked mail-ingest plan references this repository. Live mailbox execution is not verified. |
 
 ---

@@ -427,13 +427,13 @@ UniversalDocsGrabber forma parte del ecosistema de automatización documental [d
 ### ellmos-ai — Infraestructura de agentes autónomos y servidores MCP
 | Herramienta | Descripción |
 |---|---|
-| [ellmos-filecommander-mcp](https://github.com/ellmos-ai/ellmos-filecommander-mcp) | Servidor MCP de 47 herramientas para operaciones de archivos, OCR y papelera segura |
-| [ellmos-codecommander-mcp](https://github.com/ellmos-ai/ellmos-codecommander-mcp) | Inteligencia de código, refactorización AST, corrección de JSON y edición estructural |
-| [n8n-manager-mcp](https://github.com/ellmos-ai/n8n-manager-mcp) | Servidor MCP para orquestación de flujos n8n, gestión de credenciales y ejecuciones |
-| [system-explorer](https://github.com/ellmos-ai/system-explorer) | Motor de resolución de autoridad basada en evidencias y auditoría de esquemas |
+| [ellmos-filecommander-mcp](https://github.com/open201miles/filecommander-mcp) | Servidor MCP de 47 herramientas para operaciones de archivos, OCR y papelera segura |
+| [ellmos-codecommander-mcp](https://github.com/open201miles/codecommander-mcp) | Inteligencia de código, refactorización AST, corrección de JSON y edición estructural |
+| [n8n-manager-mcp](https://github.com/open201miles/n8n-manager-mcp) | Servidor MCP para orquestación de flujos n8n, gestión de credenciales y ejecuciones |
+| [system-explorer](https://github.com/open201miles/system-explorer) | Motor de resolución de autoridad basada en evidencias y auditoría de esquemas |
 | [workflowhooker-provenance](https://github.com/ellmos-ai/workflowhooker-provenance) | Instrucciones previas a la ejecución, control de alcance y advertencias de desvío |
-| [lock-master](https://github.com/ellmos-ai/lock-master) | Bloqueos de equipo multi-agente, reclamos de archivos y resolución de concurrencia |
-| [build-your-users-mind](https://github.com/ellmos-ai/build-your-users-mind) | Motor de modelado de preferencias de usuario local y seguimiento de estado cognitivo |
+| [lock-master](https://github.com/open201miles/lock-master) | Bloqueos de equipo multi-agente, reclamos de archivos y resolución de concurrencia |
+| [build-your-users-mind](https://github.com/open201miles/build-your-users-mind) | Motor de modelado de preferencias de usuario local y seguimiento de estado cognitivo |
 
 ---
 

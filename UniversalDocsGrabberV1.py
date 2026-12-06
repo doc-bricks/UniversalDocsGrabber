@@ -6,7 +6,6 @@ import logging
 import re
 import io
 import shutil
-import hashlib
 import imaplib
 import email
 import email.header
@@ -142,12 +141,26 @@ except ImportError:
     def is_protected_path(target, paths):
         return False
 
+from export_core import (
+    DEFAULT_GROUP as DEFAULT_GROUP,
+    DEFAULT_LIBRARY_FILENAME,
+    DEFAULT_MAX_EMAILS_PER_RUN,
+    EXPORT_SCHEMA as EXPORT_SCHEMA,
+    EXPORT_SCHEMA_VERSION as EXPORT_SCHEMA_VERSION,
+    build_account_ref as build_account_ref,
+    build_library_export_payload as _core_build_library_export_payload,
+    calculate_file_hash as _core_calculate_file_hash,
+    collect_category_entries as collect_category_entries,
+    infer_document_category as infer_document_category,
+    normalize_max_emails_per_run,
+    redact_path_hint as redact_path_hint,
+    sanitize_filename as sanitize_filename,
+)
+
 # ==================== CONFIG ====================
 
 APP_NAME = "UniversalDocsGrabber_V1"
 APP_VERSION = "1.x"
-EXPORT_SCHEMA = "docsgrabber-library"
-EXPORT_SCHEMA_VERSION = "1.0"
 
 # ==================== CONSTANTS ====================
 
@@ -178,7 +191,6 @@ UI_BTN_DELETE_ACCOUNT = "❌ Account löschen"
 UI_BTN_BROWSE_PATH = "Ordner wählen..."
 UI_WARN_NO_ACCOUNT_TITLE = "Fehler"
 UI_WARN_NO_ACCOUNT_MSG = "Zuerst Account anlegen!"
-DEFAULT_GROUP = "Allgemein"  # Default group name for uncategorized profiles
 UI_EXPORT_LABEL = "Companion-Export"
 UI_BTN_EXPORT_LIBRARY = "Redigierten Export speichern..."
 UI_EXPORT_SUCCESS_TITLE = "Export gespeichert"
@@ -307,6 +319,7 @@ class DownloadSettings:
     keep_original_after_convert: bool = False
     enable_hash_check: bool = False
     auto_categorize: bool = False
+    max_emails_per_run: int = DEFAULT_MAX_EMAILS_PER_RUN
     category_rules: List[dict] = field(default_factory=list)
     formats: List[str] = field(default_factory=lambda: ["pdf", "docx", "doc", "jpg", "png"])
 
@@ -320,6 +333,10 @@ class DownloadSettings:
         try:
             valid_keys = {f.name for f in fields(cls)}
             filtered = {k: v for k, v in d.items() if k in valid_keys and v is not None}
+            if "max_emails_per_run" in filtered:
+                filtered["max_emails_per_run"] = normalize_max_emails_per_run(
+                    filtered["max_emails_per_run"], default=DEFAULT_MAX_EMAILS_PER_RUN
+                )
             return cls(**filtered)
         except (TypeError, ValueError):
             return cls()
@@ -420,108 +437,6 @@ class Document:
             return None
 
 
-def build_account_ref(account_name: Optional[str]) -> str:
-    """Erzeugt eine stabile, redigierte Referenz für einen Mail-Account."""
-    if not account_name or not str(account_name).strip():
-        return "account-unknown"
-    normalized = str(account_name).strip().encode("utf-8")
-    digest = hashlib.sha256(normalized).hexdigest()[:12]
-    return f"account-{digest}"
-
-
-def redact_path_hint(path_value: Optional[str], base_path: Path) -> dict:
-    """Redigiert absolute Pfade auf relative Hinweise oder den Dateinamen."""
-    if not path_value or not isinstance(path_value, (str, Path)):
-        return {"kind": "basename", "value": ""}
-    path = Path(path_value)
-    try:
-        rel_path = path.resolve(strict=False).relative_to(base_path.resolve(strict=False))
-        return {"kind": "relative", "value": rel_path.as_posix()}
-    except (ValueError, TypeError, OSError):
-        return {"kind": "basename", "value": path.name}
-
-
-def infer_document_category(path_value: Optional[str], base_path: Path, profile_name: str, target_folder: str = "") -> str:
-    """Leitet optional eine Kategorie aus dem Dokumentpfad ab.
-
-    Kategorien liegen als Unterordner innerhalb des Profil- bzw. Zielordners.
-    Liegt ein Dokument direkt im Profil-/Zielordner (len(parts) < 2), existiert keine
-    Kategorie (Rückgabe: leerer String).
-    """
-    if not path_value or not isinstance(path_value, (str, Path)):
-        return ""
-    profile_folder = sanitize_filename(profile_name or "")
-    target_folder_sanitized = sanitize_filename(target_folder) if target_folder else ""
-    path = Path(path_value)
-    try:
-        rel_path = path.resolve(strict=False).relative_to(base_path.resolve(strict=False))
-    except (ValueError, TypeError, OSError):
-        return ""
-
-    parts = list(rel_path.parts[:-1])
-    # Mindestens 2 Ebenen unter base_path erforderlich: <profile_or_target_folder>/<category_folder>/.../<file>
-    if len(parts) < 2:
-        return ""
-    if parts[0] == profile_folder or (target_folder_sanitized and parts[0] == target_folder_sanitized):
-        return parts[1]
-    return ""
-
-
-def collect_category_entries(
-    global_settings: DownloadSettings,
-    profiles: List[SearchProfile],
-    documents: List[Document],
-    base_path: Path,
-) -> List[dict]:
-    """Sammelt Kategorien aus Regeln und vorhandenen Dokumentpfaden."""
-    category_map = {}
-    profile_target_map = {profile.name: profile.target_folder for profile in profiles}
-
-    def add_category(name: str, source: str, profile_name: str = ""):
-        if not name:
-            return
-        entry = category_map.setdefault(
-            name,
-            {"name": name, "sources": set(), "profile_names": set()},
-        )
-        entry["sources"].add(source)
-        if profile_name:
-            entry["profile_names"].add(profile_name)
-
-    for rule in global_settings.category_rules or []:
-        if isinstance(rule, dict):
-            fld = rule.get("folder")
-            if isinstance(fld, str) and fld.strip():
-                add_category(fld.strip(), "global_rule")
-
-    for profile in profiles:
-        settings = profile.override_settings if profile.override_settings else global_settings
-        for rule in (settings.category_rules or []):
-            if isinstance(rule, dict):
-                fld = rule.get("folder")
-                if isinstance(fld, str) and fld.strip():
-                    add_category(fld.strip(), "profile_rule", profile.name)
-
-    for document in documents:
-        doc_prof = getattr(document, "profile", "") or ""
-        raw_path = getattr(document, "path", "") or ""
-        target_folder = profile_target_map.get(doc_prof, "")
-        add_category(
-            infer_document_category(raw_path, base_path, doc_prof, target_folder),
-            "document_path",
-            doc_prof,
-        )
-
-    return [
-        {
-            "name": name,
-            "sources": sorted(entry["sources"]),
-            "profile_names": sorted(entry["profile_names"]),
-        }
-        for name, entry in sorted(category_map.items())
-    ]
-
-
 def build_library_export_payload(
     profiles: List[SearchProfile],
     accounts: List[MailAccount],
@@ -531,123 +446,26 @@ def build_library_export_payload(
     scheduler_interval: int = 0,
     exported_at: Optional[datetime] = None,
 ) -> dict:
-    """Baut den redigierten Export für Web/PWA-Companions."""
-    export_dt = exported_at or datetime.now().astimezone()
-    export_timestamp = export_dt.isoformat(timespec="seconds")
-    account_refs = {account.name: build_account_ref(account.name) for account in accounts}
-    profile_target_map = {profile.name: profile.target_folder for profile in profiles}
-
-    documents_by_profile = {}
-    exported_documents = []
-    for document in documents:
-        raw_path = getattr(document, "path", "") or ""
-        doc_path = Path(raw_path) if raw_path else None
-        exists = doc_path.exists() if doc_path else False
-        doc_prof = getattr(document, "profile", "") or ""
-        target_folder = profile_target_map.get(doc_prof, "")
-        category = infer_document_category(raw_path, base_path, doc_prof, target_folder)
-        exported_doc = {
-            "profile_name": doc_prof,
-            "filename": getattr(document, "filename", "") or "",
-            "document_date": getattr(document, "date", "") or "",
-            "file_type": doc_path.suffix.lower().lstrip(".") if doc_path else "",
-            "category": category or None,
-            "path_hint": redact_path_hint(raw_path, base_path),
-            "status": "available" if exists else "missing",
-            "sha256": calculate_file_hash(doc_path) if exists and doc_path else None,
-        }
-        exported_documents.append(exported_doc)
-        documents_by_profile.setdefault(doc_prof, []).append(exported_doc)
-
-    exported_profiles = []
-    profile_stats = []
-    for profile in profiles:
-        effective_settings = profile.override_settings if profile.override_settings else global_settings
-        profile_docs = documents_by_profile.get(profile.name, [])
-        last_document_date = max((doc["document_date"] for doc in profile_docs), default=None)
-        exported_profiles.append(
-            {
-                "id": profile.id,
-                "name": profile.name,
-                "group": profile.group or DEFAULT_GROUP,
-                "active": profile.active,
-                "account_ref": account_refs.get(profile.account_name, build_account_ref(profile.account_name)),
-                "target_folder": profile.target_folder,
-                "filters": {
-                    "subject": profile.query_subject,
-                    "sender": profile.query_sender,
-                    "since": profile.query_since,
-                    "gmail_query": profile.gmail_query,
-                },
-                "effective_settings": {
-                    "download_attachments": effective_settings.download_attachments,
-                    "convert_body_to_pdf": effective_settings.convert_body_to_pdf,
-                    "convert_all_to_pdf": effective_settings.convert_all_to_pdf,
-                    "enable_hash_check": effective_settings.enable_hash_check,
-                    "auto_categorize": effective_settings.auto_categorize,
-                    "category_rule_count": len(effective_settings.category_rules or []),
-                    "formats": list(effective_settings.formats or []),
-                },
-                "document_count": len(profile_docs),
-                "last_document_date": last_document_date,
-            }
-        )
-        profile_stats.append(
-            {
-                "profile_name": profile.name,
-                "document_count": len(profile_docs),
-                "last_document_date": last_document_date,
-                "active": profile.active,
-            }
-        )
-
-    exported_accounts = [
-        {
-            "ref": account_refs.get(account.name, build_account_ref(account.name)),
-            "profile_count": sum(1 for profile in profiles if profile.account_name == account.name),
-        }
-        for account in accounts
-    ]
-
-    categories = collect_category_entries(global_settings, profiles, documents, base_path)
-
-    return {
-        "schema": EXPORT_SCHEMA,
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "app": {
-            "name": APP_NAME,
-            "version": APP_VERSION,
-            "exported_at": export_timestamp,
-        },
-        "capabilities": {
-            "redacted": True,
-            "contains_credentials": False,
-            "contains_document_files": False,
-            "contains_mail_body_text": False,
-        },
-        "base_path_hint": {
-            "kind": "basename",
-            "value": Path(base_path).name,
-        },
-        "accounts": exported_accounts,
-        "profiles": exported_profiles,
-        "categories": categories,
-        "documents": exported_documents,
-        "run_summary": {
-            "exported_profile_count": len(exported_profiles),
-            "active_profile_count": sum(1 for profile in profiles if profile.active),
-            "exported_document_count": len(exported_documents),
-            "scheduler_interval_minutes": scheduler_interval,
-            "profile_stats": profile_stats,
-        },
-    }
+    """Baut den redigierten Export für Web/PWA-Companions über export_core."""
+    return _core_build_library_export_payload(
+        profiles=profiles,
+        accounts=accounts,
+        documents=documents,
+        global_settings=global_settings,
+        base_path=base_path,
+        scheduler_interval=scheduler_interval,
+        exported_at=exported_at,
+        app_name=APP_NAME,
+        app_version=APP_VERSION,
+        hash_fn=calculate_file_hash,
+    )
 
 
 def write_library_export(path: Path, payload: dict) -> None:
     """Schreibt den redigierten Bibliotheksexport als UTF-8 JSON ohne BOM."""
     resolved = Path(path).resolve()
     if resolved.is_dir():
-        resolved = resolved / "docsgrabber-library-v1.json"
+        resolved = resolved / DEFAULT_LIBRARY_FILENAME
     atomic_write_json(
         resolved,
         payload,
@@ -657,34 +475,6 @@ def write_library_export(path: Path, payload: dict) -> None:
     )
 
 # ==================== HELPERS ====================
-
-_RESERVED_DEVICE_NAMES: Set[str] = {
-    "CON", "PRN", "AUX", "NUL", "CLOCK$",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-}
-
-
-def sanitize_filename(name: str) -> str:
-    """Bereinigt Dateinamen von ungültigen Zeichen und limitiert Länge.
-
-    Args:
-        name: Roher Dateiname
-
-    Returns:
-        Bereinigte Dateiname (max 100 Zeichen, Windows- und DOS-Gerätenamen-sicher)
-    """
-    if not name or not isinstance(name, str):
-        return "unnamed"
-    s = re.sub(r'[^\w\s\.-]', '', name)
-    s = re.sub(r'\s+', '_', s)
-    result = s.strip().rstrip('. ')[:100].rstrip('. ')
-    if not result:
-        return "unnamed"
-    stem = result.split(".")[0].upper()
-    if result.upper() in _RESERVED_DEVICE_NAMES or stem in _RESERVED_DEVICE_NAMES:
-        result = f"file_{result}"
-    return result
 
 
 def is_format_allowed(ext: str, configured_formats: Optional[Iterable[str]]) -> bool:
@@ -713,24 +503,13 @@ def is_format_allowed(ext: str, configured_formats: Optional[Iterable[str]]) -> 
         return True
     return False
 
+
 def calculate_file_hash(path: Path) -> Optional[str]:
-    """Berechnet SHA-256 Hash einer Datei.
-
-    Args:
-        path: Pfad zur Datei
-
-    Returns:
-        SHA-256 Hash als Hex-String oder None bei Fehler
-    """
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(4096), b""):
-                h.update(chunk)
-        return h.hexdigest()
-    except (FileNotFoundError, PermissionError, OSError) as e:
-        logger.warning(f"Hash calculation failed for {path}: {e}")
-        return None
+    """Berechnet SHA-256 Hash einer Datei über export_core."""
+    return _core_calculate_file_hash(
+        path,
+        on_error=lambda p, e: logger.warning(f"Hash calculation failed for {p}: {e}"),
+    )
 
 
 def safe_decode_payload(payload: Optional[bytes], charset: Optional[str] = None) -> str:
@@ -955,9 +734,15 @@ class GrabberWorker(QThread):
         self.global_settings = global_settings
         self.base_path = base_path
         self.db = db
+        self._db_paths: Set[str] = self._snapshot_db_paths()
         self.date_override = date_override # datetime object
         self.converter = UniversalConverter(lambda x: self.log.emit(x))
         self.ocr = OCRProcessor(lambda x: self.log.emit(x))
+
+    def _snapshot_db_paths(self) -> Set[str]:
+        if not isinstance(self.db, (list, tuple, set)):
+            return set()
+        return {d.path for d in self.db if getattr(d, "path", None)}
 
     def get_effective_settings(self, profile):
         if profile.override_settings: return profile.override_settings
@@ -1178,8 +963,13 @@ class GrabberWorker(QThread):
                 self.log.emit(LOG_MSG_NO_MAILS)
                 return
 
-            # Limit to last 30 to avoid overflow
-            ids = ids[-30:]
+            # Configurable UID window (default 30, 0 = unlimited / all matching UIDs)
+            max_emails = normalize_max_emails_per_run(
+                getattr(settings, "max_emails_per_run", DEFAULT_MAX_EMAILS_PER_RUN),
+                default=DEFAULT_MAX_EMAILS_PER_RUN,
+            )
+            if max_emails > 0:
+                ids = ids[-max_emails:]
 
             for num in ids:
                 if self.isInterruptionRequested(): break
@@ -1434,31 +1224,106 @@ class GrabberWorker(QThread):
         except Exception as e:
             self.log.emit(f"Mail Parse Error: {e}")
 
+    @staticmethod
+    def _is_transient_or_temp_file(name: str) -> bool:
+        """Erkennt temporäre Schreib- und OCR-Zwischendateien (atomic_io, CSV, OCR, Diagnose)."""
+        lower = (name or "").lower()
+        return (
+            lower.startswith(".tmp_")
+            or (lower.startswith(".") and ".tmp." in lower)
+            or lower.endswith(".tmp")
+            or lower.endswith(".temp.pdf")
+        )
+
     def run_deduplication(self):
         self.log.emit(LOG_MSG_DEDUP_START)
-        hashes = {}
+        self._db_paths = self._snapshot_db_paths()
+        resolved_db_paths = {
+            str(Path(p).resolve(strict=False)) for p in self._db_paths
+        }
+        base_resolved = self.base_path.resolve(strict=False)
+        protected = set(get_default_protected_paths(self.base_path)) | {
+            CONFIG_FILE.resolve(strict=False),
+            DOCS_DB.resolve(strict=False),
+        }
+
+        size_buckets = {}
+        for entry in self.base_path.rglob("*"):
+            if self.isInterruptionRequested():
+                break
+            try:
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                if self._is_transient_or_temp_file(entry.name):
+                    continue
+                entry_resolved = entry.resolve(strict=False)
+                try:
+                    entry_resolved.relative_to(base_resolved)
+                except ValueError:
+                    continue
+                if is_protected_path(entry, protected):
+                    continue
+                st_size = entry.stat().st_size
+            except (OSError, PermissionError):
+                continue
+            size_buckets.setdefault(st_size, []).append(entry)
+
         deleted = 0
         deleted_paths = set()
-        files = [f for f in self.base_path.rglob("*") if f.is_file()]
-        for f in files:
-            if self.isInterruptionRequested(): break
-            h = calculate_file_hash(f)
-            if not h: continue
-            if h in hashes:
-                try:
-                    os.remove(f)
-                    deleted += 1
-                    deleted_paths.add(str(f))
-                    self.log.emit(f"   Duplikat entfernt: {f.name}")
-                except (OSError, PermissionError): pass
-            else: hashes[h] = f
-        if deleted_paths:
-            self.db[:] = [d for d in self.db if d.path not in deleted_paths]
+        deleted_resolved = set()
+
+        for _size, candidates in sorted(size_buckets.items()):
+            if self.isInterruptionRequested():
+                break
+            if len(candidates) < 2:
+                continue
+            candidates.sort(
+                key=lambda p: (
+                    0
+                    if (
+                        str(p) in self._db_paths
+                        or str(p.resolve(strict=False)) in resolved_db_paths
+                    )
+                    else 1,
+                    str(p),
+                )
+            )
+            hashes_in_bucket = {}
+            for f in candidates:
+                if self.isInterruptionRequested():
+                    break
+                h = calculate_file_hash(f)
+                if not h:
+                    continue
+                if h in hashes_in_bucket:
+                    try:
+                        os.remove(f)
+                        deleted += 1
+                        deleted_paths.add(str(f))
+                        deleted_resolved.add(str(f.resolve(strict=False)))
+                        self.log.emit(f"   Duplikat entfernt: {f.name}")
+                    except (OSError, PermissionError):
+                        pass
+                else:
+                    hashes_in_bucket[h] = f
+
+        if deleted_paths and isinstance(self.db, list):
+            self.db[:] = [
+                d
+                for d in self.db
+                if d.path not in deleted_paths
+                and str(Path(d.path).resolve(strict=False)) not in deleted_resolved
+            ]
+            self._db_paths = self._snapshot_db_paths()
         self.log.emit(f"🧹 Fertig. {deleted} gelöscht.")
 
     def add_db(self, prof, fname, date, path, snd, sub):
-        doc = Document(prof, fname, date, path, snd, sub)
-        if not any(d.path == doc.path for d in self.db): self.db.insert(0, doc)
+        if isinstance(self.db, list) and len(self._db_paths) != len(self.db):
+            self._db_paths = self._snapshot_db_paths()
+        if path not in self._db_paths and isinstance(self.db, list):
+            doc = Document(prof, fname, date, path, snd, sub)
+            self.db.insert(0, doc)
+            self._db_paths.add(path)
 
 # ==================== GUI DIALOGS ====================
 
@@ -1470,62 +1335,88 @@ class QueryBuilderDialog(QDialog):
     Das Ergebnis ist über get_query() als String abrufbar.
     """
 
-    def __init__(self, current_query="", parent=None):
+    def __init__(self, current_query="", parent=None, translator=None):
         super().__init__(parent)
-        self.setWindowTitle("Query Builder")
+        tr = translator or getattr(parent, "translator", None) or get_translator()
+        self.translator = tr
+        self.setWindowTitle(tr.t("TITLE_QUERY_BUILDER"))
+        self.setAccessibleName(tr.t("TITLE_QUERY_BUILDER"))
         self.resize(500, 400)
 
         layout = QVBoxLayout(self)
 
-        g_scope = QGroupBox("1. Wo suchen?")
+        g_scope = QGroupBox(tr.t("QB_SCOPE_GROUP"))
         gl = QHBoxLayout(g_scope)
-        self.rb_all = QRadioButton("Überall (außer Müll)"); self.rb_all.setChecked(True)
-        self.rb_inbox = QRadioButton("Nur Inbox")
-        self.rb_sent = QRadioButton("Gesendet")
-        self.rb_trash = QRadioButton("Auch Papierkorb")
+        self.rb_all = QRadioButton(tr.t("QB_SCOPE_ALL")); self.rb_all.setChecked(True)
+        self.rb_inbox = QRadioButton(tr.t("QB_SCOPE_INBOX"))
+        self.rb_sent = QRadioButton(tr.t("QB_SCOPE_SENT"))
+        self.rb_trash = QRadioButton(tr.t("QB_SCOPE_TRASH"))
         gl.addWidget(self.rb_all); gl.addWidget(self.rb_inbox)
         gl.addWidget(self.rb_sent); gl.addWidget(self.rb_trash)
         layout.addWidget(g_scope)
 
-        g_date = QGroupBox("2. Zeitraum")
+        g_date = QGroupBox(tr.t("QB_DATE_GROUP"))
         gd = QGridLayout(g_date)
         self.cb_time = QComboBox()
-        self.cb_time.addItems(["Alles", "Dieses Jahr", "Letztes Jahr", "Benutzerdefiniert"])
+        self.cb_time.addItems([
+            tr.t("QB_PRESET_ALL"),
+            tr.t("QB_PRESET_THIS_YEAR"),
+            tr.t("QB_PRESET_LAST_YEAR"),
+            tr.t("QB_PRESET_CUSTOM"),
+        ])
+        self.cb_time.setAccessibleName(tr.t("QB_PRESET"))
         self.cb_time.currentIndexChanged.connect(self.toggle_dates)
 
         self.de_from = QDateEdit(QDate.currentDate().addYears(-1)); self.de_from.setCalendarPopup(True)
         self.de_to = QDateEdit(QDate.currentDate()); self.de_to.setCalendarPopup(True)
+        self.de_from.setAccessibleName(tr.t("QB_FROM"))
+        self.de_to.setAccessibleName(tr.t("QB_TO"))
         self.de_from.setEnabled(False); self.de_to.setEnabled(False)
 
-        gd.addWidget(QLabel("Preset:"), 0, 0); gd.addWidget(self.cb_time, 0, 1)
-        gd.addWidget(QLabel("Von:"), 1, 0); gd.addWidget(self.de_from, 1, 1)
-        gd.addWidget(QLabel("Bis:"), 2, 0); gd.addWidget(self.de_to, 2, 1)
+        gd.addWidget(QLabel(tr.t("QB_PRESET")), 0, 0); gd.addWidget(self.cb_time, 0, 1)
+        gd.addWidget(QLabel(tr.t("QB_FROM")), 1, 0); gd.addWidget(self.de_from, 1, 1)
+        gd.addWidget(QLabel(tr.t("QB_TO")), 2, 0); gd.addWidget(self.de_to, 2, 1)
         layout.addWidget(g_date)
 
-        g_crit = QGroupBox("3. Kriterien (Komma für ODER)")
+        g_crit = QGroupBox(tr.t("QB_CRIT_GROUP"))
         gc = QGridLayout(g_crit)
-        self.inp_from = QLineEdit(); self.inp_from.setPlaceholderText("z.B. allianz, tk, aok")
-        self.inp_sub = QLineEdit(); self.inp_sub.setPlaceholderText("z.B. Rechnung, Invoice, Payment")
-        self.chk_att = QCheckBox("Muss Anhang haben (has:attachment)"); self.chk_att.setChecked(True)
+        self.inp_from = QLineEdit(); self.inp_from.setPlaceholderText(tr.t("QB_PLACEHOLDER_FROM"))
+        self.inp_from.setAccessibleName(tr.t("LABEL_SENDER"))
+        self.inp_sub = QLineEdit(); self.inp_sub.setPlaceholderText(tr.t("QB_PLACEHOLDER_SUBJ"))
+        self.inp_sub.setAccessibleName(tr.t("LABEL_SUBJECT"))
+        self.chk_att = QCheckBox(tr.t("QB_CRIT_ATTACHMENT")); self.chk_att.setChecked(True)
 
-        gc.addWidget(QLabel("Absender:"), 0, 0); gc.addWidget(self.inp_from, 0, 1)
-        gc.addWidget(QLabel("Betreff:"), 1, 0); gc.addWidget(self.inp_sub, 1, 1)
+        gc.addWidget(QLabel(tr.t("LABEL_SENDER")), 0, 0); gc.addWidget(self.inp_from, 0, 1)
+        gc.addWidget(QLabel(tr.t("LABEL_SUBJECT")), 1, 0); gc.addWidget(self.inp_sub, 1, 1)
         gc.addWidget(self.chk_att, 2, 0, 1, 2)
         layout.addWidget(g_crit)
 
         self.res_query = QLineEdit(current_query)
-        self.res_query.setPlaceholderText("Ergebnis Query...")
-        b_gen = QPushButton("Generieren"); b_gen.clicked.connect(self.generate)
-        layout.addWidget(b_gen); layout.addWidget(self.res_query)
+        self.res_query.setPlaceholderText(tr.t("QB_PLACEHOLDER_RESULT"))
+        self.res_query.setAccessibleName(tr.t("QB_PLACEHOLDER_RESULT"))
+        self.b_gen = QPushButton(tr.t("QB_BTN_GENERATE"))
+        self.b_gen.clicked.connect(self.generate)
+        layout.addWidget(self.b_gen); layout.addWidget(self.res_query)
 
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         layout.addWidget(bb)
 
     def toggle_dates(self):
-        is_custom = self.cb_time.currentText() == "Benutzerdefiniert"
+        idx = self.cb_time.currentIndex()
+        is_custom = idx == 3 or (idx < 0 and self.cb_time.currentText() == "Benutzerdefiniert")
         self.de_from.setEnabled(is_custom)
         self.de_to.setEnabled(is_custom)
+
+    @staticmethod
+    def _qdate_to_pydate(qdate: QDate) -> date:
+        if hasattr(qdate, "isValid") and not qdate.isValid():
+            return date.today()
+        if hasattr(qdate, "toPython"):
+            return qdate.toPython()
+        if hasattr(qdate, "toPyDate"):
+            return qdate.toPyDate()
+        return date(qdate.year(), qdate.month(), qdate.day())
 
     @staticmethod
     def _parse_comma_separated_input(prefix, text):
@@ -1564,12 +1455,20 @@ class QueryBuilderDialog(QDialog):
             parts.append("-in:trash")
 
         today = date.today()
-        t = self.cb_time.currentText()
+        idx = self.cb_time.currentIndex()
+        txt = self.cb_time.currentText()
         d_from = None; d_to = None
 
-        if t == "Dieses Jahr": d_from = date(today.year, 1, 1)
-        elif t == "Letztes Jahr": d_from = date(today.year - 1, 1, 1); d_to = date(today.year - 1, 12, 31)
-        elif t == "Benutzerdefiniert": d_from = self.de_from.date().toPyDate(); d_to = self.de_to.date().toPyDate()
+        if idx == 1 or (idx < 0 and txt == "Dieses Jahr"):
+            d_from = date(today.year, 1, 1)
+        elif idx == 2 or (idx < 0 and txt == "Letztes Jahr"):
+            d_from = date(today.year - 1, 1, 1)
+            d_to = date(today.year - 1, 12, 31)
+        elif idx == 3 or (idx < 0 and txt == "Benutzerdefiniert"):
+            d_from = self._qdate_to_pydate(self.de_from.date())
+            d_to = self._qdate_to_pydate(self.de_to.date())
+            if d_from and d_to and d_from > d_to:
+                d_from, d_to = d_to, d_from
 
         if d_from: parts.append(f"after:{d_from.strftime('%Y/%m/%d')}")
         if d_to: parts.append(f"before:{d_to.strftime('%Y/%m/%d')}")
@@ -1675,26 +1574,42 @@ class ProfileDialog(QDialog):
         gb_over = QGroupBox(UI_LABEL_SETTINGS_OVERRIDE); gb_over.setCheckable(True); gb_over.setChecked(bool(profile and profile.override_settings))
         self.gb_over = gb_over
         l_over = QFormLayout(gb_over)
-        defs = profile.override_settings if (profile and profile.override_settings) else (self.global_settings or DownloadSettings())
+        tr = getattr(parent, "translator", None) or get_translator()
+        self._existing_override = profile.override_settings if profile else None
+        defs = (
+            profile.override_settings
+            if (profile and profile.override_settings)
+            else (self.global_settings or DownloadSettings())
+        )
         self.chk_att = QCheckBox("Anhänge"); self.chk_att.setChecked(defs.download_attachments)
         self.chk_att.setAccessibleName("Anhänge herunterladen")
         self.chk_conv = QCheckBox("Body -> PDF"); self.chk_conv.setChecked(defs.convert_body_to_pdf)
         self.chk_conv.setAccessibleName("E-Mail-Text als PDF umwandeln")
         self.chk_all = QCheckBox("Alles -> PDF"); self.chk_all.setChecked(defs.convert_all_to_pdf)
         self.chk_all.setAccessibleName("Alle Dokumente in PDF umwandeln")
+        self.sp_max_emails = QSpinBox()
+        self.sp_max_emails.setRange(0, 100000)
+        self.sp_max_emails.setSpecialValueText(tr.t("SPECIAL_UNLIMITED"))
+        self.sp_max_emails.setValue(normalize_max_emails_per_run(defs.max_emails_per_run))
+        self.sp_max_emails.setToolTip(tr.t("TT_MAX_EMAILS"))
+        self.sp_max_emails.setAccessibleName(tr.t("ACC_MAX_EMAILS"))
         self.inp_fmt = QLineEdit(", ".join(defs.formats))
         self.inp_fmt.setAccessibleName("Erlaubte Dateiformate")
-        l_over.addRow(self.chk_att); l_over.addRow(self.chk_conv); l_over.addRow(self.chk_all); l_over.addRow("Formate:", self.inp_fmt)
+        l_over.addRow(self.chk_att); l_over.addRow(self.chk_conv); l_over.addRow(self.chk_all)
+        l_over.addRow(tr.t("LABEL_MAX_EMAILS"), self.sp_max_emails)
+        l_over.addRow("Formate:", self.inp_fmt)
         lay.addWidget(gb_over)
 
         self._existing_id = profile.id if profile else None
+        self._existing_since = profile.query_since if profile else ""
 
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); lay.addWidget(bb)
 
     def _open_query_builder(self):
         """Öffnet den QueryBuilderDialog und überträgt das Ergebnis in das Query-Feld."""
-        d = QueryBuilderDialog(self.inp_gmail_query.text(), self)
+        tr = getattr(self.parent(), "translator", None) or get_translator()
+        d = QueryBuilderDialog(self.inp_gmail_query.text(), self, translator=tr)
         if d.exec():
             self.inp_gmail_query.setText(d.get_query())
 
@@ -1703,14 +1618,23 @@ class ProfileDialog(QDialog):
         over = None
         if self.gb_over.isChecked():
             fmts = [x.strip() for x in self.inp_fmt.text().split(",") if x.strip()]
+            base_over = self._existing_override
             over = DownloadSettings(
                 download_attachments=self.chk_att.isChecked(),
                 convert_body_to_pdf=self.chk_conv.isChecked(),
+                keep_html=base_over.keep_html if base_over else False,
                 convert_all_to_pdf=self.chk_all.isChecked(),
+                keep_original_after_convert=(
+                    base_over.keep_original_after_convert if base_over else False
+                ),
+                enable_hash_check=base_over.enable_hash_check if base_over else False,
+                auto_categorize=base_over.auto_categorize if base_over else False,
+                max_emails_per_run=self.sp_max_emails.value(),
+                category_rules=list(base_over.category_rules) if base_over else [],
                 formats=fmts,
             )
         return SearchProfile(pid, self.inp_name.text(), self.inp_group.text(), self.cb_acc.currentText(),
-                             self.inp_subj.text(), self.inp_send.text(), "", self.inp_folder.text(),
+                             self.inp_subj.text(), self.inp_send.text(), self._existing_since, self.inp_folder.text(),
                              self.chk_active.isChecked(), over, self.inp_gmail_query.text())
 
 
@@ -2002,7 +1926,18 @@ class MainWindow(QMainWindow):
         self.ip_fmt.setToolTip("Erlaubte Dateiformate als komma-getrennte Liste bearbeiten")
         self.ip_fmt.setAccessibleName("Erlaubte Formate")
         self.ip_fmt.setAccessibleDescription("Liste der Dateiformate, die heruntergeladen oder verarbeitet werden.")
-        fl.addRow("Pfad:", hp); fl.addRow(self.ck_att); fl.addRow(self.ck_pdf); fl.addRow(self.ck_hash); fl.addRow("Formate:", self.ip_fmt)
+        self.lbl_max_emails = QLabel(self.translator.t("LABEL_MAX_EMAILS"))
+        self.sp_max_emails = QSpinBox()
+        self.sp_max_emails.setRange(0, 100000)
+        self.sp_max_emails.setSpecialValueText(self.translator.t("SPECIAL_UNLIMITED"))
+        self.sp_max_emails.setValue(
+            normalize_max_emails_per_run(self.global_settings.max_emails_per_run)
+        )
+        self.sp_max_emails.setToolTip(self.translator.t("TT_MAX_EMAILS"))
+        self.sp_max_emails.setAccessibleName(self.translator.t("ACC_MAX_EMAILS"))
+        fl.addRow("Pfad:", hp); fl.addRow(self.ck_att); fl.addRow(self.ck_pdf); fl.addRow(self.ck_hash)
+        fl.addRow(self.lbl_max_emails, self.sp_max_emails)
+        fl.addRow("Formate:", self.ip_fmt)
         self.btn_save_settings = QPushButton("Speichern"); self.btn_save_settings.clicked.connect(self.save_glob); fl.addRow(self.btn_save_settings)
         self.btn_save_settings.setToolTip("Globale Download- und Format-Einstellungen speichern")
         self.btn_save_settings.setAccessibleName("Globale Einstellungen speichern")
@@ -2677,6 +2612,7 @@ class MainWindow(QMainWindow):
         self.global_settings.download_attachments = self.ck_att.isChecked()
         self.global_settings.convert_body_to_pdf = self.ck_pdf.isChecked()
         self.global_settings.enable_hash_check = self.ck_hash.isChecked()
+        self.global_settings.max_emails_per_run = self.sp_max_emails.value()
         self.global_settings.formats = [x.strip() for x in self.ip_fmt.text().split(",") if x.strip()]
         self.save_config()
 
@@ -2944,6 +2880,12 @@ class MainWindow(QMainWindow):
             self.ip_fmt.setToolTip(tr.t("TT_FORMATS"))
             self.ip_fmt.setAccessibleName(tr.t("ACC_FORMATS"))
             self.ip_fmt.setAccessibleDescription(tr.t("ACC_DESC_FORMATS"))
+        if hasattr(self, "lbl_max_emails"):
+            self.lbl_max_emails.setText(tr.t("LABEL_MAX_EMAILS"))
+        if hasattr(self, "sp_max_emails"):
+            self.sp_max_emails.setSpecialValueText(tr.t("SPECIAL_UNLIMITED"))
+            self.sp_max_emails.setToolTip(tr.t("TT_MAX_EMAILS"))
+            self.sp_max_emails.setAccessibleName(tr.t("ACC_MAX_EMAILS"))
         if hasattr(self, "btn_save_settings"):
             self.btn_save_settings.setText(tr.t("BTN_SAVE_SETTINGS"))
             self.btn_save_settings.setToolTip(tr.t("TT_SAVE_SETTINGS"))

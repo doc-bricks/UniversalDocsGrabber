@@ -1,0 +1,1 @@
+UniversalDocsGrabber machine-readable context: see llms.txt for project overview/invariants and SKILL.md for headless CLI (--json) and Python API usage.

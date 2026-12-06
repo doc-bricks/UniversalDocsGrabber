@@ -88,7 +88,7 @@ class TestBugsweepCliAndExportResilience(unittest.TestCase):
             scheduler_interval=15,
             documents=sample_docs,
         )
-        self.assertEqual(payload["schema"], "docsgrabber-library-v1")
+        self.assertEqual(payload["schema"], "docsgrabber-library")
         self.assertEqual(len(payload["documents"]), 2)
         doc0 = payload["documents"][0]
         self.assertEqual(doc0["profile_name"], "")
@@ -172,7 +172,7 @@ class TestBugsweepCliAndExportResilience(unittest.TestCase):
         expected_file = target_dir / "docsgrabber-library-v1.json"
         self.assertTrue(expected_file.exists())
         payload = json.loads(expected_file.read_text(encoding="utf-8"))
-        self.assertEqual(payload["schema"], "docsgrabber-library-v1")
+        self.assertEqual(payload["schema"], "docsgrabber-library")
 
     def test_load_data_none_and_corrupt_fields(self):
         corrupt_config = {

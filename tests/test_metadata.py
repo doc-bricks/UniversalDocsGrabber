@@ -416,7 +416,8 @@ def test_pyproject_pep621_license_files_and_notice_url():
     assert '"Third-Party Licenses (Text)" = "https://github.com/doc-bricks/UniversalDocsGrabber/blob/master/THIRD_PARTY_LICENSES.txt"' in content
     assert 'Contributing = "https://github.com/doc-bricks/UniversalDocsGrabber/blob/master/CONTRIBUTING.md"' in content
     assert 'minversion = "7.0"' in content
-    assert '--basetemp=.pytest_temp' in content
+    assert "--basetemp=" not in content
+    assert (ROOT / "conftest.py").is_file()
     assert 'norecursedirs = [' in content
 
 

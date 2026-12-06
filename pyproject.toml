@@ -98,9 +98,20 @@ Notice = "https://github.com/doc-bricks/UniversalDocsGrabber/blob/master/NOTICE"
 "Parent Organization" = "https://github.com/doc-bricks"
 "Umbrella Ecosystem" = "https://github.com/open-bricks"
 
+[tool.setuptools]
+py-modules = [
+    "UniversalDocsGrabberV1",
+    "cli",
+    "export_core",
+    "atomic_io",
+    "translator",
+    "app_icon_loader",
+    "manage_translations",
+]
+
 [tool.pytest.ini_options]
 minversion = "7.0"
-addopts = "-ra -v --basetemp=.pytest_temp"
+addopts = "-ra -v"
 pythonpath = "."
 testpaths = ["tests"]
 python_files = ["test_*.py", "source_platform_smoke.py"]

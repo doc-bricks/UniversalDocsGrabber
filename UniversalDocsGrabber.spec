@@ -10,7 +10,12 @@ a = Analysis(
     binaries=[],
     datas=[
         ('assets', 'assets'),
+        ('locales', 'locales'),
         ('app_icon_loader.py', '.'),
+        ('export_core.py', '.'),
+        ('SKILL.md', '.'),
+        ('llms.txt', '.'),
+        ('llm.txt', '.'),
     ],
     hiddenimports=[
         'PySide6.QtWidgets',

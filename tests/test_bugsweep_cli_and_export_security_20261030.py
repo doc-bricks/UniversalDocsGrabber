@@ -101,7 +101,7 @@ class TestBugsweepCliAndExportSecurity(unittest.TestCase):
             ])
             self.assertEqual(exit_code, 0)
             data = json.loads(target_file.read_text(encoding="utf-8"))
-            self.assertEqual(data["schema"], "docsgrabber-library-v1")
+            self.assertEqual(data["schema"], "docsgrabber-library")
             self.assertEqual(len(data["profiles"]), 1)
         finally:
             os.chmod(target_file, stat.S_IWRITE | stat.S_IREAD)
@@ -194,7 +194,7 @@ class TestBugsweepCliAndExportSecurity(unittest.TestCase):
             scheduler_interval=30,
             documents=[doc_obj],
         )
-        self.assertEqual(payload["schema"], "docsgrabber-library-v1")
+        self.assertEqual(payload["schema"], "docsgrabber-library")
         self.assertEqual(len(payload["profiles"]), 1)
         self.assertEqual(payload["profiles"][0]["name"], "Finanzen")
         self.assertEqual(len(payload["documents"]), 1)
